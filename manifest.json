@@ -1,0 +1,8 @@
+{
+  "name": "Powder Planner",
+  "short_name": "Powder",
+  "start_url": "./#trips",
+  "display": "standalone",
+  "background_color": "#0b1424",
+  "theme_color": "#0b1424"
+}

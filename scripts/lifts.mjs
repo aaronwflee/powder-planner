@@ -101,7 +101,7 @@ async function boyne(code) {
   };
 }
 
-function stripTags(s) { return s.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/&#0?39;|&#x27;/g, "'").replace(/\s+/g, ' ').trim(); }
+function stripTags(s) { return s.replace(/<span class="sr-only">[\s\S]*?<\/span>/g, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&#0?39;|&#x27;/g, "'").replace(/\s+/g, ' ').trim(); }
 
 // Snowbasin's conditions page has HTML tables of lifts and trails.
 async function snowbasin() {
@@ -110,11 +110,25 @@ async function snowbasin() {
   const rows = (cls) => tables(cls).flatMap((tb) => [...tb.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => m[1]).filter((r) => /<td/.test(r)));
   const cells = (r) => [...r.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => m[1]);
   const statusOf = (html) => { const m = html.match(/mc__icon-(open|closed|hold|scheduled)/); return m ? liftStatus(m[1]) : liftStatus(stripTags(html)); };
-  const lifts = rows('mc-lifts__table').map((r) => { const c = cells(r); return { name: stripTags(c[0] || ''), status: statusOf(c[2] || r), area: null, type: stripTags(c[1] || '') || null }; }).filter((l) => l.name);
-  const trails = rows('mc-trails__table').map((r) => {
-    const c = cells(r), icons = [...r.matchAll(/mc__icon-([a-z-]+)/g)].map((m) => m[1]).join(' ');
-    return { name: stripTags(c[0] || ''), status: statusOf(r), difficulty: difficulty(icons + ' ' + stripTags(c[1] || '')), area: null, groomed: /groom/i.test(r) };
-  }).filter((x) => x.name);
+  const lifts = rows('mc-lifts__table').map((r) => { const c = cells(r); return { name: stripTags(c[0] || ''), status: statusOf(c[2] || r), area: null, type: stripTags((c[1] || '').replace(/&nbsp;/g, ' ')) || null }; }).filter((l) => l.name);
+  // Trail rows hold two trails side by side: a name cell with a difficulty
+  // icon, then status cells. Walk the cells in order.
+  const trails = [];
+  for (const r of rows('mc-trails__table')) {
+    let cur = null;
+    for (const c of cells(r)) {
+      const name = stripTags(c);
+      const dm = c.match(/mc__icon-([a-z-]+)/);
+      if (name) { // status cells hold only icons and screen-reader text
+        cur = { name, status: 'closed', difficulty: difficulty(dm ? dm[1].replace(/-/g, ' ') : ''), area: null, groomed: false };
+        trails.push(cur);
+      } else if (cur) {
+        const sm = c.match(/mc__icon-(open|closed|hold|scheduled)/);
+        if (sm) cur.status = liftStatus(sm[1]);
+        if (/groom/i.test(c)) cur.groomed = true;
+      }
+    }
+  }
   return { lifts, trails, updated: null };
 }
 

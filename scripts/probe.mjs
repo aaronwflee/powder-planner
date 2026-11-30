@@ -1,28 +1,34 @@
-const UA = 'powder-planner personal ski dashboard';
+const UA = 'Mozilla/5.0 (compatible; powder-planner personal ski dashboard)';
 async function get(url) {
-  try { const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json,text/html' } });
-    const t = await r.text(); return { s: r.status, t }; } catch (e) { return { s: 'ERR ' + e.message, t: '' }; }
+  try { const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'text/html,application/json' }, redirect: 'follow' });
+    return { s: r.status, t: await r.text(), u: r.url }; } catch (e) { return { s: 'ERR ' + e.message, t: '' }; }
 }
-const ids = ['mammoth-lakes','palisades','heavenly','brighton','solitude','snowbird','alta','snowbasin','jackson-hole','big-sky','taos','bear-mountain','big-bear','snow-summit','big-bear-mountain'];
-for (const id of ids) {
-  const { s, t } = await get(`https://liftie.info/api/resort/${id}`);
-  let sum = t.slice(0, 120);
-  try { const j = JSON.parse(t); sum = JSON.stringify({ name: j.name, stats: j.lifts && j.lifts.stats, n: j.lifts && Object.keys(j.lifts.status || {}).length, keys: Object.keys(j) }); } catch {}
-  console.log('LIFTIE', id, s, sum);
+const j = JSON.parse((await get('https://mtnpowder.com/feed?resortId=60')).t);
+for (const a of j.MountainAreas) {
+  console.log('AREA', a.Name, a.OpenTrailsCount, a.TotalTrailsCount, (a.Trails || []).length, (a.Lifts || []).length);
 }
-for (let n = 55; n <= 75; n++) {
-  const { s, t } = await get(`https://mtnpowder.com/feed?resortId=${n}`);
-  let sum = t.slice(0, 80).replace(/\s+/g, ' ');
-  try { const j = JSON.parse(t); sum = JSON.stringify({ name: j.Name, keys: Object.keys(j).slice(0, 20) }); } catch {}
-  console.log('MTNP', n, s, sum);
+const a = j.MountainAreas.find((x) => (x.Trails || []).length && (x.Lifts || []).length);
+if (a) { console.log('TRAIL', JSON.stringify(a.Trails[0])); console.log('LIFT', JSON.stringify(a.Lifts[0])); }
+console.log('SR', JSON.stringify(Object.keys(j.SnowReport)), JSON.stringify(j.SnowReport).replace(/"Report":"[^"]*"/, '').slice(0, 900));
+const pages = {
+  heavenly: 'https://www.skiheavenly.com/the-mountain/mountain-conditions/terrain-and-lift-status.aspx',
+  alta: 'https://www.alta.com/lift-terrain-status',
+  snowbird: 'https://www.snowbird.com/the-mountain/mountain-report/lift-trail-report/',
+  brighton: 'https://brightonresort.com/conditions',
+  bigsky: 'https://bigskyresort.com/current-conditions',
+  jackson: 'https://www.jacksonhole.com/maps/mountain-winter',
+  jackson2: 'https://www.jacksonhole.com/mountain-report',
+  snowbasin: 'https://www.snowbasin.com/the-mountain/conditions/',
+  taos: 'https://www.skitaos.com/ski-ride/lifts-trails',
+  taos2: 'https://www.skitaos.com/lifts-trails/'
+};
+for (const [k, url] of Object.entries(pages)) {
+  const { s, t, u } = await get(url);
+  const marks = ['TerrainStatusFeed', 'window.Alta', '__NEXT_DATA__', '__NUXT__', 'application/json', 'drupalSettings', '"lifts"', '"Lifts"', '"trails"', 'api/', '.json', 'wp-json'].filter((m) => t.includes(m));
+  console.log('PAGE', k, s, u, t.length, JSON.stringify(marks), /Just a moment|cf-chl|captcha/i.test(t) ? 'CHALLENGE' : '');
+  for (const m of ['TerrainStatusFeed', 'window.Alta', '"lifts"', '"Lifts"']) {
+    const i = t.indexOf(m); if (i >= 0) console.log('  SNIP', k, m, JSON.stringify(t.slice(Math.max(0, i - 80), i + 400)));
+  }
+  const apis = [...new Set((t.match(/https?:\/\/[^"'\s<>]*(api|feed|json)[^"'\s<>]*/gi) || []))].slice(0, 12);
+  console.log('  APIS', k, JSON.stringify(apis));
 }
-const { t } = await get('https://mtnpowder.com/feed?resortId=60');
-try {
-  const j = JSON.parse(t);
-  const areas = j.MountainAreas || [];
-  console.log('AREAS', areas.length, JSON.stringify(Object.keys(areas[0] || {})));
-  const tr = (areas[0] && areas[0].Trails || [])[0], li = (areas[0] && areas[0].Lifts || [])[0];
-  console.log('TRAIL', JSON.stringify(tr).slice(0, 600));
-  console.log('LIFT', JSON.stringify(li).slice(0, 600));
-  console.log('SNOW', JSON.stringify(j.SnowReport || {}).slice(0, 800));
-} catch (e) { console.log('MTNP60 parse fail', t.slice(0, 300)); }

@@ -6,12 +6,15 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const Snow = require('../js/forecast.js');
+import { liftReport } from './lifts.mjs';
 
 const UA = 'powder-planner personal ski dashboard';
 const AWDB = 'https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1';
 const HISTORY_KEEP = 30;
 
 const event = process.env.EVENT || 'manual';
+// Hourly daytime runs refresh only lift and run status (see update.yml).
+const liftsOnly = process.env.MODE === 'lifts';
 await fs.mkdir('data/history', { recursive: true });
 const laNow = new Date();
 const laParts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
@@ -25,6 +28,26 @@ async function readJson(path, fallback) {
 }
 
 // Two cron times cover both PST and PDT; only the one at/after noon Pacific runs.
+async function lifts(r) {
+  try { return await liftReport(r.id); } catch (e) { return { available: false, reason: `Couldn't read lift status this time (${e.message}).`, error: true }; }
+}
+
+if (liftsOnly) {
+  const prev = await readJson('data/latest.json', null);
+  if (!prev) { console.log('No data yet; skipping lift refresh.'); process.exit(0); }
+  const resorts = await readJson('resorts.json', []);
+  for (const r of resorts) {
+    if (!prev.resorts[r.id]) continue;
+    const l = await lifts(r);
+    // Keep the last good reading if this one failed.
+    if (l.available || !(prev.resorts[r.id].lifts && prev.resorts[r.id].lifts.available)) prev.resorts[r.id].lifts = l;
+    console.log(`${r.name}: ${l.available ? `${l.summary.liftsOpen}/${l.summary.liftsTotal} lifts` : l.reason}`);
+  }
+  prev.liftsAt = new Date().toISOString();
+  await fs.writeFile('data/latest.json', JSON.stringify(prev));
+  process.exit(0);
+}
+
 if (event === 'schedule') {
   const prev = await readJson('data/latest.json', null);
   if (laHour < 12) { console.log(`Skipping: ${laHour}:00 Pacific is before noon.`); process.exit(0); }
@@ -166,12 +189,14 @@ const states = [...new Set(resorts.flatMap((r) => r.state.split('/')))];
 let stations = [];
 try { stations = await snotelStations(states); } catch (e) { console.error('SNOTEL station list failed:', e.message); }
 
-const out = { generatedAt: new Date().toISOString(), laDate, trigger: event, resorts: {}, errors: [] };
+const out = { generatedAt: new Date().toISOString(), liftsAt: new Date().toISOString(), laDate, trigger: event, resorts: {}, errors: [] };
 for (const r of resorts) {
   const rec = {};
   try { Object.assign(rec, await Snow.loadResort(r)); } catch (e) { out.errors.push(`${r.name} forecast: ${e.message}`); }
   try { rec.snotel = await snotel(r, stations); } catch (e) { out.errors.push(`${r.name} SNOTEL: ${e.message}`); }
   try { rec.nws = await nws(r); } catch (e) { out.errors.push(`${r.name} NOAA: ${e.message}`); }
+  rec.lifts = await lifts(r);
+  if (rec.lifts.error) out.errors.push(`${r.name} lifts: ${rec.lifts.reason}`);
 
   // Forecast history: one snapshot per Pacific date.
   const histPath = `data/history/${r.id}.json`;
@@ -184,7 +209,7 @@ for (const r of resorts) {
   }
   rec.history = hist.slice(-21);
   out.resorts[r.id] = rec;
-  console.log(`${r.name}: ${rec.forecast ? 'forecast ok' : 'no forecast'}, ${rec.snotel ? rec.snotel.station : 'no SNOTEL'}, ${rec.nws ? 'NOAA ok' : 'no NOAA'}`);
+  console.log(`${r.name}: ${rec.forecast ? 'forecast ok' : 'no forecast'}, ${rec.snotel ? rec.snotel.station : 'no SNOTEL'}, ${rec.nws ? 'NOAA ok' : 'no NOAA'}, ${rec.lifts.available ? 'lifts ok' : 'no lifts'}`);
 }
 
 await fs.writeFile('data/latest.json', JSON.stringify(out));

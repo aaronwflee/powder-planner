@@ -170,3 +170,28 @@ input[type="text"], input[type="number"] { font: inherit; padding: 9px 10px; bor
 .empty { padding: 24px; text-align: center; color: var(--muted); }
 .err { color: var(--bad); }
 @media (prefers-reduced-motion: no-preference) { .bar { transition: height .3s ease, y .3s ease; } }
+
+/* Lifts & terrain */
+.diffbars { display: grid; gap: 6px; margin: 14px 0 6px; }
+.diffrow { display: grid; grid-template-columns: 118px 1fr 64px; gap: 10px; align-items: center; font-size: 14px; }
+.diffname { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.diffbar { height: 8px; border-radius: 999px; background: var(--chip-bg); overflow: hidden; }
+.diffbar span { display: block; height: 100%; background: var(--obs); border-radius: 999px; }
+.diffnum { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+.dot { display: inline-block; width: 10px; height: 10px; flex: none; }
+.diff-green { background: #2e9e57; border-radius: 50%; }
+.diff-blue { background: #2463d6; }
+.diff-black { background: var(--ink); transform: rotate(45deg) scale(.85); }
+.diff-dbl { background: var(--ink); transform: rotate(45deg) scale(.85); box-shadow: 7px -7px 0 var(--ink); margin-right: 7px; }
+.diff-park { background: #e07b14; border-radius: 3px; }
+.diff-other { background: var(--muted); border-radius: 50%; }
+details.more { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+details.more summary { cursor: pointer; font-weight: 600; padding: 6px 0; min-height: 32px; }
+.statuslist { list-style: none; margin: 4px 0 8px; padding: 0; }
+.statuslist li { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.statuslist li span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.listhead { display: flex; align-items: center; gap: 8px; font-size: 14px; margin: 12px 0 2px; }
+.chip.st-open { background: color-mix(in srgb, var(--obs) 18%, transparent); color: var(--obs); }
+.chip.st-hold, .chip.st-scheduled { background: color-mix(in srgb, var(--est) 18%, transparent); color: var(--est); }
+.chip.st-closed { color: var(--muted); }
+.liftline { margin-top: 6px; }

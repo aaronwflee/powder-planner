@@ -6,6 +6,9 @@ on:
     # the script skips whichever run isn't the noon one.
     - cron: '0 19 * * *'
     - cron: '0 20 * * *'
+    # Lift and run status only, hourly from about 7 AM to 5 PM Pacific.
+    - cron: '5 15-23 * * *'
+    - cron: '5 0,1 * * *'
   workflow_dispatch:
   push:
     branches: [main]
@@ -35,9 +38,12 @@ jobs:
       - name: Fetch forecasts, SNOTEL and NOAA data
         env:
           EVENT: ${{ github.event_name }}
+          MODE: ${{ startsWith(github.event.schedule, '5 ') && 'lifts' || 'full' }}
         run: node scripts/update.mjs
 
       - name: Save data to the repo
+        # Hourly lift refreshes publish without committing, to keep history clean.
+        if: ${{ !startsWith(github.event.schedule, '5 ') }}
         run: |
           git config user.name "powder-planner-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

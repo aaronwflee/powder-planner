@@ -20,3 +20,15 @@ Snowfall is recomputed from each model's precipitation with a temperature-based 
 `.github/workflows/update.yml` runs `scripts/update.mjs` at 12 PM Pacific, saves `data/latest.json` and `data/history/`, and publishes the site with GitHub Pages. Run it any time from the Actions tab (Run workflow).
 
 To add a resort to the daily job (SNOTEL, NOAA, history), add it to `resorts.json`. Optional `snotel` field pins a station triplet, e.g. `"snotel": "766:UT:SNTL"`.
+
+## Lift and run status
+
+`scripts/lifts.mjs` reads each resort's own public feed or page, with no sign-in:
+
+- Mammoth, Snow Summit, Bear Mountain, Palisades Tahoe, Solitude: Alterra's MountainPowder feed
+- Heavenly: the terrain status data on its lift status page
+- Alta: the status data on its lift and terrain page
+- Big Sky, Brighton: Boyne Resorts' facilities feed
+- Snowbasin: the lift and trail tables on its mountain report
+
+Snowbird and Jackson Hole put a bot check in front of their pages, and Taos's page doesn't publish winter status in a readable form, so those link out instead. Lift status refreshes hourly from about 7 AM to 5 PM Pacific (published without a commit) and with the 12 PM data run.

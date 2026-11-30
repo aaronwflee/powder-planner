@@ -36,7 +36,7 @@
       now: live.now || snap.now || null,
       fetchedAt: live.fetchedAt || snap.fetchedAt || null,
       isLive: !!live.forecast,
-      snotel: snap.snotel || null, nws: snap.nws || null, history: snap.history || []
+      snotel: snap.snotel || null, nws: snap.nws || null, history: snap.history || [], lifts: snap.lifts || null
     };
   }
 
@@ -217,6 +217,7 @@
         stat('Snow depth', sn ? inch(sn.depthIn) : '—', sn ? 'SNOTEL' : 'no station'),
         stat('Snowpack', sn && sn.pctMedian != null ? sn.pctMedian + '%' : '—', 'of median'),
         stat('Season', n ? inch(n.seasonSnow) : '—', 'model est.')),
+      d.lifts && d.lifts.available ? h('div', { class: 'small muted liftline', text: 'Lifts ' + d.lifts.summary.liftsOpen + '/' + d.lifts.summary.liftsTotal + ' open · runs ' + d.lifts.summary.runsOpen + '/' + d.lifts.summary.runsTotal }) : null,
       h('div', { 'data-spark': r.id }));
   }
   function stat(k, v, sub) { return h('div', { class: 'stat' }, h('div', { class: 'k', text: k }), h('div', { class: 'v', text: v }), h('div', { class: 's', text: sub || '' })); }
@@ -252,10 +253,7 @@
           h('div', { class: 'stat' }, h('div', { class: 'k' }, 'Snow surface', tag('est')), h('div', { class: 'v', style: 'font-size:20px', text: n.surface || '—' })))
           : h('p', { class: 'muted', text: 'Not loaded.' }),
         h('p', { class: 'note', text: 'Model weather at ' + ft(r.elevFt) + ', not a resort reading. Snow surface is guessed from recent snow and temperatures.' })),
-      h('section', { class: 'panel' },
-        h('div', { class: 'panel-head' }, h('h2', { text: 'Lifts & terrain' })),
-        h('p', { class: 'muted', text: 'Lift-by-lift status and open terrain by difficulty come from each resort\'s own report, which this app links to rather than copies.' }),
-        links.cloneNode(true))));
+      liftPanel(r, d, links)));
 
     // Recent snow and snowpack
     var recent = h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h2', { text: 'Recent snow & snowpack' })));
@@ -334,6 +332,51 @@
     out.push(h('section', { class: 'panel' }, h('h2', { text: 'How these numbers are made' }),
       h('p', { class: 'note', text: 'Forecasts come from Open-Meteo for five global models (ECMWF, GFS, GEM, JMA, ICON) run at this resort\'s mid-mountain elevation, not the nearest town. Snowfall is recomputed from each model\'s precipitation: it counts as snow only when both the air temperature and the model\'s snow level (about 1,000 ft below its freezing level) allow it, with a temperature-based snow-to-liquid ratio, so cold storms come out deeper and fluffier than a flat 10:1. Confidence drops as the models spread apart and as the forecast reaches further out. Observed snowpack is from USDA NRCS SNOTEL; NOAA forecasts from the National Weather Service. The 12 PM job saves a snapshot daily; Refresh pulls the latest models into this browser.' })));
     return out;
+  }
+
+  var DIFF = [['beginner', 'Beginner', 'diff-green'], ['intermediate', 'Intermediate', 'diff-blue'], ['advanced', 'Advanced', 'diff-black'], ['expert', 'Expert', 'diff-dbl'], ['park', 'Terrain park', 'diff-park'], ['other', 'Other', 'diff-other']];
+  var STATUS_TXT = { open: 'Open', closed: 'Closed', hold: 'On hold', scheduled: 'Scheduled' };
+
+  function liftPanel(r, d, links) {
+    var L = d.lifts;
+    var box = h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h2', { text: 'Lifts & terrain' }), L && L.available ? tag('obs') : null));
+    if (!L || !L.available) {
+      add(box, h('p', { class: 'muted', text: (L && L.reason ? L.reason + ' ' : 'Lift status isn\'t pulled for this resort. ') + 'The resort\'s own report has it.' }));
+      add(box, links.cloneNode(true));
+      return box;
+    }
+    var sm = L.summary;
+    add(box, h('div', { class: 'big-stats' },
+      stat('Lifts open', sm.liftsOpen + ' / ' + sm.liftsTotal, ''),
+      stat('Runs open', sm.runsOpen + ' / ' + sm.runsTotal, sm.runsTotal ? Math.round(100 * sm.runsOpen / sm.runsTotal) + '% of runs' : '')));
+    var bars = h('div', { class: 'diffbars' });
+    DIFF.forEach(function (x) {
+      var b = sm.byDifficulty[x[0]]; if (!b || !b.total) return;
+      add(bars, h('div', { class: 'diffrow' },
+        h('span', { class: 'diffname' }, h('i', { class: 'dot ' + x[2] }), x[1]),
+        h('span', { class: 'diffbar' }, h('span', { style: 'width:' + Math.round(100 * b.open / b.total) + '%' })),
+        h('span', { class: 'diffnum', text: b.open + ' / ' + b.total })));
+    });
+    add(box, bars);
+    var liftList = h('ul', { class: 'statuslist' });
+    L.lifts.slice().sort(function (a, b) { return (a.status !== 'open') - (b.status !== 'open'); }).forEach(function (l) {
+      add(liftList, h('li', null, h('span', { text: l.name }), h('span', { class: 'chip st-' + l.status, text: STATUS_TXT[l.status] || l.status })));
+    });
+    add(box, h('details', { class: 'more' }, h('summary', { text: 'All lifts (' + L.lifts.length + ')' }), liftList));
+    var runBox = h('div');
+    DIFF.forEach(function (x) {
+      var runs = L.trails.filter(function (t) { return t.difficulty === x[0]; });
+      if (!runs.length) return;
+      var ul = h('ul', { class: 'statuslist' });
+      runs.sort(function (a, b) { return (a.status !== 'open') - (b.status !== 'open') || (a.name < b.name ? -1 : 1); }).forEach(function (t) {
+        add(ul, h('li', null, h('span', { text: t.name + (t.groomed && t.status === 'open' ? ' · groomed' : '') }), h('span', { class: 'chip st-' + t.status, text: STATUS_TXT[t.status] || t.status })));
+      });
+      add(runBox, h('h3', { class: 'listhead' }, h('i', { class: 'dot ' + x[2] }), x[1]), ul);
+    });
+    add(box, h('details', { class: 'more' }, h('summary', { text: 'All runs (' + L.trails.length + ')' }), runBox));
+    add(box, h('p', { class: 'note', text: 'From ' + L.source + ', read ' + when(L.fetchedAt) + '. Refreshed hourly from about 7 AM to 5 PM Pacific. Difficulty is grouped into five levels, so a resort\'s own ratings may differ slightly.' }));
+    add(box, links.cloneNode(true));
+    return box;
   }
 
   function freezing(x, r) {

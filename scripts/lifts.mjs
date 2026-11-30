@@ -19,13 +19,16 @@ export function liftStatus(s) {
   return 'closed';
 }
 
+// Ski-run difficulty in five buckets; 'skip' marks things that aren't ski
+// runs (uphill routes, snowshoe trails, adventure zones).
 export function difficulty(d) {
   const x = String(d == null ? '' : d).toLowerCase();
-  if (/park|terrain ?park|freestyle/.test(x)) return 'park';
-  if (/double|expert|extreme|ex\b|dbl/.test(x)) return 'expert';
+  if (/uphill|snowshoe|purplestar|adventure|nordic/.test(x)) return 'skip';
+  if (/park|freestyle|halfpipe|pipe/.test(x)) return 'park';
+  if (/double|expert|extreme|high.?exposure/.test(x)) return 'expert';
+  if (/blue|intermediate|more difficult|slightly difficult|square/.test(x)) return 'intermediate';
   if (/black|advanced|difficult|diamond/.test(x)) return 'advanced';
-  if (/blue|intermediate|more ?difficult|square/.test(x)) return 'intermediate';
-  if (/green|beginner|easi|circle|learn/.test(x)) return 'beginner';
+  if (/green|beginner|eas|circle/.test(x)) return 'beginner';
   return 'other';
 }
 
@@ -48,14 +51,14 @@ async function mtnpowder(id) {
   const lifts = [], trails = [];
   for (const a of j.MountainAreas || []) {
     for (const l of a.Lifts || []) lifts.push({ name: l.Name, status: liftStatus(l.StatusEnglish || l.Status), area: a.Name, type: l.LiftType || null });
-    for (const t of a.Trails || []) trails.push({ name: t.Name, status: liftStatus(t.StatusEnglish || t.Status), difficulty: difficulty(t.Difficulty || t.TrailIcon), area: a.Name, groomed: t.Grooming === 'Yes' });
+    for (const t of a.Trails || []) trails.push({ name: t.Name, status: liftStatus(t.StatusEnglish || t.Status), difficulty: difficulty((t.TrailIcon || '') + ' ' + (t.Difficulty || '')), area: a.Name, groomed: t.Grooming === 'Yes' });
   }
   return { lifts, trails, updated: j.LastUpdate || null };
 }
 
 // Vail Resorts pages embed FR.TerrainStatusFeed (Heavenly).
 const VAIL_LIFT = { 0: 'closed', 1: 'open', 2: 'hold', 3: 'scheduled' };
-const VAIL_DIFF = { 1: 'beginner', 2: 'intermediate', 3: 'advanced', 4: 'expert', 5: 'park' };
+const VAIL_DIFF = { 1: 'beginner', 2: 'intermediate', 3: 'advanced', 4: 'expert', 5: 'park', 7: 'expert' };
 async function vail(url) {
   const t = await fetchText(url);
   const m = t.match(/FR\.TerrainStatusFeed = (\{.*?\});\s*\n/s);
@@ -103,35 +106,15 @@ function stripTags(s) { return s.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&')
 // Snowbasin's conditions page has HTML tables of lifts and trails.
 async function snowbasin() {
   const t = await fetchText('https://www.snowbasin.com/the-mountain/mountain-report');
-  function rows(section) {
-    const i = t.indexOf(`class="${section}"`); if (i < 0) return [];
-    const j = t.indexOf('<div class="mc-', i + 20);
-    const part = t.slice(i, j > 0 ? j : undefined);
-    return [...part.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => m[1]).filter((r) => /<td/.test(r));
-  }
-  const cell = (r) => [...r.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => m[1]);
-  const statusOf = (html) => { const m = html.match(/mc__icon-(open|closed|hold|scheduled|groomed)/); return m ? liftStatus(m[1]) : liftStatus(stripTags(html)); };
-  const lifts = rows('mc-lifts').map((r) => { const c = cell(r); return { name: stripTags(c[0] || ''), status: statusOf(r), area: null, type: null }; }).filter((l) => l.name);
-  const trails = rows('mc-trails').map((r) => {
-    const c = cell(r), dm = r.match(/mc__icon-(green|blue|black|double-black|doubleblack|park|terrain-park|beginner|intermediate|advanced|expert)/);
-    return { name: stripTags(c[0] || ''), status: statusOf(r), difficulty: difficulty(dm ? dm[1] : ''), area: null, groomed: /groom/i.test(r) };
+  const tables = (cls) => [...t.matchAll(new RegExp(`<table class="[^"]*${cls}[^"]*">([\\s\\S]*?)</table>`, 'g'))].map((m) => m[1]);
+  const rows = (cls) => tables(cls).flatMap((tb) => [...tb.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/g)].map((m) => m[1]).filter((r) => /<td/.test(r)));
+  const cells = (r) => [...r.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => m[1]);
+  const statusOf = (html) => { const m = html.match(/mc__icon-(open|closed|hold|scheduled)/); return m ? liftStatus(m[1]) : liftStatus(stripTags(html)); };
+  const lifts = rows('mc-lifts__table').map((r) => { const c = cells(r); return { name: stripTags(c[0] || ''), status: statusOf(c[2] || r), area: null, type: stripTags(c[1] || '') || null }; }).filter((l) => l.name);
+  const trails = rows('mc-trails__table').map((r) => {
+    const c = cells(r), icons = [...r.matchAll(/mc__icon-([a-z-]+)/g)].map((m) => m[1]).join(' ');
+    return { name: stripTags(c[0] || ''), status: statusOf(r), difficulty: difficulty(icons + ' ' + stripTags(c[1] || '')), area: null, groomed: /groom/i.test(r) };
   }).filter((x) => x.name);
-  return { lifts, trails, updated: null };
-}
-
-// Taos's Next.js page carries lift and trail objects in its page data.
-async function taos() {
-  const raw = await fetchText('https://www.skitaos.com/lifts');
-  const t = raw.replace(/\\\\"/g, '"').replace(/\\"/g, '"');
-  const objs = [...t.matchAll(/\{"_id":"[0-9a-f]{24}"[^{}]*\}/g)].map((m) => { try { return JSON.parse(m[0]); } catch { return null; } }).filter(Boolean);
-  const lifts = [], trails = [], seen = new Set();
-  for (const o of objs) {
-    if (seen.has(o._id) || !o.name) continue; seen.add(o._id);
-    const name = String(o.name).replace(/[^\x20-\x7E]/g, '').trim();
-    if (/scenic/i.test(name)) continue;
-    if ('difficulty' in o) trails.push({ name, status: liftStatus(o.status), difficulty: difficulty(o.difficulty), area: null, groomed: !!o.groomed });
-    else if ('size' in o || 'waitMinutes' in o) lifts.push({ name, status: liftStatus(o.status), area: null, type: o.size || null });
-  }
   return { lifts, trails, updated: null };
 }
 
@@ -145,18 +128,19 @@ export const SOURCES = {
   alta: { label: "Alta's lift and terrain page", run: alta },
   'big-sky': { label: "Big Sky's lift feed", run: () => boyne('bs') },
   brighton: { label: "Brighton's lift feed", run: () => boyne('br') },
-  snowbasin: { label: "Snowbasin's mountain report", run: snowbasin },
-  taos: { label: "Taos's lift page", run: taos }
+  snowbasin: { label: "Snowbasin's mountain report", run: snowbasin }
 };
 export const NO_SOURCE = {
   snowbird: 'Snowbird\'s lift page blocks automated readers.',
-  'jackson-hole': 'Jackson Hole\'s site blocks automated readers.'
+  'jackson-hole': 'Jackson Hole\'s site blocks automated readers.',
+  taos: 'Taos\'s lift page doesn\'t publish winter lift status in a readable form yet.'
 };
 
 export async function liftReport(id) {
   const src = SOURCES[id];
   if (!src) return { available: false, reason: NO_SOURCE[id] || 'No public lift feed set up for this resort.' };
   const d = await src.run();
+  d.trails = d.trails.filter((t) => t.difficulty !== 'skip');
   if (!d.lifts.length && !d.trails.length) throw new Error('no lifts or runs found');
   return { available: true, source: src.label, fetchedAt: new Date().toISOString(), updated: d.updated, lifts: d.lifts, trails: d.trails, summary: summarize(d.lifts, d.trails) };
 }

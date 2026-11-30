@@ -147,7 +147,7 @@
         var fr = snowFraction(t), r = slr(t);
         hours[i] = {
           t: t, p: p, snow: p * fr * r, rain: p * (1 - fr), slr: r,
-          wind: num(W[i]), gust: num(G[i]), frzFt: num(F[i]) == null ? null : F[i] * FT_PER_M
+          wind: num(W[i]), gust: num(G[i]), frzFt: num(F[i]) // already feet with imperial units
         };
       }
       if (any) models.push({ id: m.id, name: m.name, hours: hours });

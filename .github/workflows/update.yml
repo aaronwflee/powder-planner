@@ -33,7 +33,6 @@ jobs:
           node-version: 22
 
       - name: Fetch forecasts, SNOTEL and NOAA data
-        if: github.event_name != 'push' || hashFiles('data/latest.json') == ''
         env:
           EVENT: ${{ github.event_name }}
         run: node scripts/update.mjs

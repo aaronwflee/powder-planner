@@ -51,7 +51,7 @@
     var p = new URLSearchParams();
     p.set('latitude', r.lat); p.set('longitude', r.lon); p.set('elevation', elevM(r));
     p.set('current', 'temperature_2m,apparent_temperature,wind_speed_10m,wind_gusts_10m,wind_direction_10m,weather_code');
-    p.set('hourly', 'temperature_2m,precipitation');
+    p.set('hourly', 'temperature_2m,precipitation,freezing_level_height');
     p.set('past_days', 92); p.set('forecast_days', 1);
     return OM + '?' + units(p).toString();
   }
@@ -63,6 +63,19 @@
     if (tF <= 33) return 1;
     if (tF >= 38) return 0;
     return (38 - tF) / 5;
+  }
+
+  /**
+   * Share of precipitation falling as snow from the model's freezing level.
+   * Snow level is taken as about 1,000 ft below the freezing level, with a
+   * 1,000 ft rain/snow transition centered on it. Returns 1 when unknown.
+   */
+  function levelFraction(frzFt, elevFt) {
+    if (frzFt == null || !elevFt) return 1;
+    var diff = elevFt - (frzFt - 1000);
+    if (diff >= 500) return 1;
+    if (diff <= -500) return 0;
+    return (diff + 500) / 1000;
   }
 
   /** Snow-to-liquid ratio from temperature (°F), Kuchera-style. */
@@ -133,6 +146,7 @@
     var nowIdx = 0;
     while (nowIdx < times.length && times[nowIdx] < nowLocal) nowIdx++;
     var today = nowLocal.slice(0, 10);
+    var elevFt = json.elevation != null ? json.elevation * FT_PER_M : null;
 
     var models = [];
     MODELS.forEach(function (m) {
@@ -144,10 +158,11 @@
         var t = num(T[i]), p = num(P[i]);
         if (t == null || p == null) { hours[i] = null; continue; }
         any = true;
-        var fr = snowFraction(t), r = slr(t);
+        var frz = num(F[i]); // already feet with imperial units
+        var fr = Math.min(snowFraction(t), levelFraction(frz, elevFt)), r = slr(t);
         hours[i] = {
-          t: t, p: p, snow: p * fr * r, rain: p * (1 - fr), slr: r,
-          wind: num(W[i]), gust: num(G[i]), frzFt: num(F[i]) // already feet with imperial units
+          t: t, p: p, snow: p * fr * r, swe: p * fr, rain: p * (1 - fr), slr: r,
+          wind: num(W[i]), gust: num(G[i]), frzFt: frz
         };
       }
       if (any) models.push({ id: m.id, name: m.name, hours: hours });
@@ -165,10 +180,10 @@
       var idx = byDate[d] || [], vals = [];
       idx.forEach(function (i) { if (m.hours[i]) vals.push({ i: i, h: m.hours[i] }); });
       if (vals.length < 20) return null;
-      var s = { snow: 0, day: 0, night: 0, rain: 0, precip: 0, tMax: -1e9, tMin: 1e9, wind: 0, gust: 0, slrW: 0, frz: [] };
+      var s = { snow: 0, swe: 0, day: 0, night: 0, rain: 0, precip: 0, tMax: -1e9, tMin: 1e9, wind: 0, gust: 0, slrW: 0, frz: [] };
       vals.forEach(function (v) {
         var hr = +times[v.i].slice(11, 13), x = v.h;
-        s.snow += x.snow; s.rain += x.rain; s.precip += x.p; s.slrW += x.snow * x.slr;
+        s.snow += x.snow; s.swe += x.swe; s.rain += x.rain; s.precip += x.p; s.slrW += x.snow * x.slr;
         if (hr >= 6 && hr < 18) s.day += x.snow;
         if (x.t > s.tMax) s.tMax = x.t;
         if (x.t < s.tMin) s.tMin = x.t;
@@ -204,7 +219,7 @@
       var slrAvg = avg(function (s) { return s.slr; });
       return {
         date: d, n: list.length,
-        snow: round(snow, 2), min: list.length ? round(Math.min.apply(null, snows), 2) : null,
+        snow: round(snow, 2), swe: round(avg(function (s) { return s.swe; }), 2), min: list.length ? round(Math.min.apply(null, snows), 2) : null,
         max: list.length ? round(Math.max.apply(null, snows), 2) : null,
         day: round(avg(function (s) { return s.day; }), 2), night: round(avg(function (s) { return s.night; }), 2),
         rain: round(rain, 2), tMax: round(avg(function (s) { return s.tMax; }), 0), tMin: round(avg(function (s) { return s.tMin; }), 0),
@@ -312,12 +327,13 @@
     var nowT = c.time || (fc && fc.now) || '';
     var start = seasonStart((nowT || new Date().toISOString()).slice(0, 10));
     var season = 0, firstDate = null;
+    var elevFt = json.elevation != null ? json.elevation * FT_PER_M : null, FZ = h.freezing_level_height || [];
     for (var i = 0; i < times.length; i++) {
       if (times[i] < start || (nowT && times[i] > nowT)) continue;
       var t = num(h.temperature_2m[i]), p = num(h.precipitation[i]);
       if (t == null || p == null) continue;
       if (!firstDate) firstDate = times[i].slice(0, 10);
-      season += p * snowFraction(t) * slr(t);
+      season += p * Math.min(snowFraction(t), levelFraction(num(FZ[i]), elevFt)) * slr(t);
     }
     var temp = num(c.temperature_2m);
     return {
@@ -368,7 +384,7 @@
     MODELS: MODELS, WINDOWS: WINDOWS, FT_PER_M: FT_PER_M,
     forecastUrl: forecastUrl, nowUrl: nowUrl, analyzeForecast: analyzeForecast, analyzeNow: analyzeNow,
     loadResort: loadResort, searchPlaces: searchPlaces, getJson: getJson,
-    slr: slr, snowFraction: snowFraction, quality: quality, seasonStart: seasonStart, addDays: addDays,
+    slr: slr, snowFraction: snowFraction, levelFraction: levelFraction, quality: quality, seasonStart: seasonStart, addDays: addDays,
     bestWindow: bestWindow
   };
 });

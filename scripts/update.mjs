@@ -104,6 +104,18 @@ async function snotel(resort, stations) {
     const a = depth[i - 1].value, b = depth[i].value;
     gains.push({ date: depth[i].date, gain: a != null && b != null && b > a ? b - a : 0 });
   }
+  // Measured per-day snow. SNOTEL daily values are start-of-day (midnight)
+  // readings, so the change from one date to the next is what fell on the
+  // earlier date.
+  const sweBy = Object.fromEntries(swe.map((v) => [v.date.slice(0, 10), v.value]));
+  const daily = [];
+  for (let i = 1; i < depth.length; i++) {
+    const day = depth[i - 1].date.slice(0, 10), next = depth[i].date.slice(0, 10);
+    const a = depth[i - 1].value, b = depth[i].value, sa = sweBy[day], sb = sweBy[next];
+    daily.push({ date: day,
+      depth: a != null && b != null ? Math.round((b - a) * 10) / 10 : null,
+      swe: sa != null && sb != null ? Math.round((sb - sa) * 100) / 100 : null });
+  }
   const sumLast = (n) => gains.slice(-n).reduce((s, g) => s + g.gain, 0);
   const median = sweLast && (sweLast.median ?? sweLast.average ?? null);
   return {
@@ -114,6 +126,7 @@ async function snotel(resort, stations) {
     sweMedianIn: median,
     pctMedian: median ? Math.round((sweLast.value / median) * 100) : null,
     new24: sumLast(1), new72: sumLast(3), new7d: sumLast(7), newSeason: gains.reduce((s, g) => s + g.gain, 0),
+    daily: daily.slice(-30),
     sweSeries: swe.slice(-60).map((v) => ({ date: v.date, swe: v.value, median: v.median ?? null }))
   };
 }
@@ -165,11 +178,11 @@ for (const r of resorts) {
   let hist = await readJson(histPath, []);
   if (rec.forecast) {
     hist = hist.filter((h) => h.laDate !== laDate);
-    hist.push({ laDate, at: out.generatedAt, days: rec.forecast.days.map((d) => [d.date, d.snow]), totals: rec.forecast.totals.map((t) => [t.days, t.snow]) });
+    hist.push({ laDate, at: out.generatedAt, days: rec.forecast.days.map((d) => [d.date, d.snow, d.swe]), totals: rec.forecast.totals.map((t) => [t.days, t.snow]) });
     hist = hist.slice(-HISTORY_KEEP);
     await fs.writeFile(histPath, JSON.stringify(hist));
   }
-  rec.history = hist.slice(-10);
+  rec.history = hist.slice(-21);
   out.resorts[r.id] = rec;
   console.log(`${r.name}: ${rec.forecast ? 'forecast ok' : 'no forecast'}, ${rec.snotel ? rec.snotel.station : 'no SNOTEL'}, ${rec.nws ? 'NOAA ok' : 'no NOAA'}`);
 }

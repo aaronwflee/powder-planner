@@ -327,11 +327,12 @@
           .map(function (t) { return h('th', { text: t }); }))), dt)),
       h('p', { class: 'note', text: 'Snow type and ratio are estimates from temperature: a 15:1 ratio is dry, light powder (about 67 kg/m³); 8:1 is dense, heavy snow. Overnight runs into the next morning.' })));
 
-    // Forecast trend
+    // Forecast trend and scorecard
     out.push(trendPanel(r, d));
+    out.push(scorePanel(r, d));
 
     out.push(h('section', { class: 'panel' }, h('h2', { text: 'How these numbers are made' }),
-      h('p', { class: 'note', text: 'Forecasts come from Open-Meteo for five global models (ECMWF, GFS, GEM, JMA, ICON) run at this resort\'s mid-mountain elevation, not the nearest town. Snowfall is recomputed from each model\'s precipitation using a temperature-based snow-to-liquid ratio, so cold storms come out deeper and fluffier than a flat 10:1. Confidence drops as the models spread apart and as the forecast reaches further out. Observed snowpack is from USDA NRCS SNOTEL; NOAA forecasts from the National Weather Service. The 12 PM job saves a snapshot daily; Refresh pulls the latest models into this browser.' })));
+      h('p', { class: 'note', text: 'Forecasts come from Open-Meteo for five global models (ECMWF, GFS, GEM, JMA, ICON) run at this resort\'s mid-mountain elevation, not the nearest town. Snowfall is recomputed from each model\'s precipitation: it counts as snow only when both the air temperature and the model\'s snow level (about 1,000 ft below its freezing level) allow it, with a temperature-based snow-to-liquid ratio, so cold storms come out deeper and fluffier than a flat 10:1. Confidence drops as the models spread apart and as the forecast reaches further out. Observed snowpack is from USDA NRCS SNOTEL; NOAA forecasts from the National Weather Service. The 12 PM job saves a snapshot daily; Refresh pulls the latest models into this browser.' })));
     return out;
   }
 
@@ -371,6 +372,55 @@
     add(box, h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null,
       h('th', { text: '12 PM run' }), h('th', { text: drange(today, end) }), h('th', { text: '3 d from run' }), h('th', { text: '7 d from run' }), h('th', { text: '15 d from run' }))), tb)));
     add(box, h('p', { class: 'note', text: 'The second column holds the same dates fixed, so you can see whether this week\'s storm is growing or shrinking from run to run.' }));
+    return box;
+  }
+
+  /**
+   * Forecast scorecard: what the 12 PM run said one and three days ahead,
+   * against what the SNOTEL station measured that day.
+   */
+  function scorePanel(r, d) {
+    var box = h('section', { class: 'panel' }, h('div', { class: 'panel-head' }, h('h2', { text: 'Forecast scorecard' }), tag('obs')));
+    var sn = d.snotel, hist = d.history || [];
+    if (!sn || !sn.daily) {
+      add(box, h('p', { class: 'muted', text: sn ? 'Builds up from the daily 12 PM runs once measured snow is saved.' : 'No SNOTEL station near this resort, so there is no measured snow to score against.' }));
+      return box;
+    }
+    var runs = {}; hist.forEach(function (run) { runs[run.laDate] = run; });
+    function fc(day, lead) {
+      var run = runs[Snow.addDays(day, -lead)];
+      if (!run) return null;
+      var p = run.days.filter(function (x) { return x[0] === day; })[0];
+      return p ? { snow: p[1], swe: p.length > 2 ? p[2] : null } : null;
+    }
+    var rows = [], fSwe = 0, oSwe = 0, fSnow = 0, oDepth = 0, n = 0;
+    sn.daily.slice(-14).forEach(function (o) {
+      var f1 = fc(o.date, 1), f3 = fc(o.date, 3);
+      if (!f1 && !f3) return;
+      rows.push({ o: o, f1: f1, f3: f3 });
+      if (f1 && f1.swe != null && o.swe != null) { fSwe += f1.swe; oSwe += Math.max(0, o.swe); fSnow += f1.snow || 0; oDepth += Math.max(0, o.depth || 0); n++; }
+    });
+    if (!rows.length) {
+      add(box, h('p', { class: 'muted', text: 'Each day\'s forecast gets scored the day after it, so this fills in over the next few days.' }));
+      return box;
+    }
+    if (n >= 3 && (fSwe + oSwe) >= 0.3) {
+      var ratio = oSwe > 0.05 ? fSwe / oSwe : null;
+      var verdict = ratio == null ? 'Forecast ' + inch(fSnow) + ' of snow on days when the station measured almost none.'
+        : ratio > 1.25 ? 'Running high: day-ahead forecasts had about ' + Math.round((ratio - 1) * 100) + '% more snow water than measured.'
+        : ratio < 0.8 ? 'Running low: day-ahead forecasts had about ' + Math.round((1 - ratio) * 100) + '% less snow water than measured.'
+        : 'On target: day-ahead forecasts were within about 20% of measured snow water.';
+      add(box, h('p', { class: 'lede', text: verdict + ' (' + n + ' days)' }));
+    }
+    var tb = h('tbody');
+    rows.slice().reverse().forEach(function (x) {
+      function cell(f) { return h('td', { text: f ? inch(f.snow) + (f.swe != null ? ' (' + f.swe.toFixed(2) + ')' : '') : '—' }); }
+      add(tb, h('tr', null, h('td', { text: dshort(x.o.date) }), cell(x.f1), cell(x.f3),
+        h('td', { class: 'snow', text: x.o.depth == null ? '—' : inch(Math.max(0, x.o.depth)) + (x.o.swe != null ? ' (' + Math.max(0, x.o.swe).toFixed(2) + ')' : '') })));
+    });
+    add(box, h('div', { class: 'scroll' }, h('table', null, h('thead', null, h('tr', null,
+      h('th', { text: 'Day' }), h('th', { text: 'Forecast 1 day ahead' }), h('th', { text: 'Forecast 3 days ahead' }), h('th', { text: 'Measured' }))), tb)));
+    add(box, h('p', { class: 'note', text: 'Snow in inches, with snow water in parentheses. Measured is the change at SNOTEL ' + sn.station + ' (' + ft(sn.elevFt) + '), which reads low on snow depth because new snow settles, so the verdict compares snow water. The station sits at a different spot and height from the forecast point, so expect some gap even when the forecast is right.' }));
     return box;
   }
 

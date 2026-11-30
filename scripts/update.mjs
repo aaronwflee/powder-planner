@@ -189,10 +189,20 @@ const states = [...new Set(resorts.flatMap((r) => r.state.split('/')))];
 let stations = [];
 try { stations = await snotelStations(states); } catch (e) { console.error('SNOTEL station list failed:', e.message); }
 
+const prevAll = await readJson('data/latest.json', null);
 const out = { generatedAt: new Date().toISOString(), liftsAt: new Date().toISOString(), laDate, trigger: event, resorts: {}, errors: [] };
 for (const r of resorts) {
   const rec = {};
-  try { Object.assign(rec, await Snow.loadResort(r)); } catch (e) { out.errors.push(`${r.name} forecast: ${e.message}`); }
+  let fcErr = null;
+  for (let attempt = 1; attempt <= 3 && !rec.forecast; attempt++) {
+    try { Object.assign(rec, await Snow.loadResort(r)); } catch (e) { fcErr = e; await new Promise((res) => setTimeout(res, 3000 * attempt)); }
+  }
+  if (!rec.forecast) {
+    out.errors.push(`${r.name} forecast: ${fcErr ? fcErr.message : 'no data'}`);
+    // Keep the last good forecast rather than showing nothing.
+    const old = prevAll && prevAll.resorts && prevAll.resorts[r.id];
+    if (old && old.forecast) { rec.forecast = old.forecast; rec.now = old.now; rec.fetchedAt = old.fetchedAt; rec.stale = true; }
+  }
   try { rec.snotel = await snotel(r, stations); } catch (e) { out.errors.push(`${r.name} SNOTEL: ${e.message}`); }
   try { rec.nws = await nws(r); } catch (e) { out.errors.push(`${r.name} NOAA: ${e.message}`); }
   rec.lifts = await lifts(r);
@@ -201,7 +211,7 @@ for (const r of resorts) {
   // Forecast history: one snapshot per Pacific date.
   const histPath = `data/history/${r.id}.json`;
   let hist = await readJson(histPath, []);
-  if (rec.forecast) {
+  if (rec.forecast && !rec.stale) {
     hist = hist.filter((h) => h.laDate !== laDate);
     hist.push({ laDate, at: out.generatedAt, days: rec.forecast.days.map((d) => [d.date, d.snow, d.swe]), totals: rec.forecast.totals.map((t) => [t.days, t.snow]) });
     hist = hist.slice(-HISTORY_KEEP);

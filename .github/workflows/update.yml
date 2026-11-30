@@ -30,7 +30,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Fetch forecasts, SNOTEL and NOAA data
         if: github.event_name != 'push' || hashFiles('data/latest.json') == ''

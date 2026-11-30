@@ -12,6 +12,7 @@ const AWDB = 'https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1';
 const HISTORY_KEEP = 30;
 
 const event = process.env.EVENT || 'manual';
+await fs.mkdir('data/history', { recursive: true });
 const laNow = new Date();
 const laParts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false

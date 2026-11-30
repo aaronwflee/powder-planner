@@ -239,10 +239,15 @@
         if (v != null) { per[m.id] = round(v, 1); vals.push(v); }
       });
       var k = Math.min(wd * 24, blendCum.length);
+      var blend = k >= wd * 24 * 0.9 ? blendCum[k - 1] : null;
+      // Only models that run the whole window are in vals, while the blend also
+      // uses shorter models' early hours, so widen the range to include it.
+      var lo = vals.length ? Math.min.apply(null, vals) : null, hi = vals.length ? Math.max.apply(null, vals) : null;
+      if (blend != null && lo != null) { lo = Math.min(lo, blend); hi = Math.max(hi, blend); }
       return {
-        days: wd, snow: k >= wd * 24 * 0.9 ? round(blendCum[k - 1], 1) : null,
-        min: vals.length ? round(Math.min.apply(null, vals), 1) : null,
-        max: vals.length ? round(Math.max.apply(null, vals), 1) : null,
+        days: wd, snow: round(blend, 1),
+        min: round(lo, 1),
+        max: round(hi, 1),
         confidence: confidence(vals, wd), models: per
       };
     });

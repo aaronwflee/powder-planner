@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Powder Planner</title>
+<meta name="description" content="Personal ski conditions, 15-day multi-model snow forecasts and trip finder.">
+<meta name="theme-color" content="#0b1424">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Powder">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="top-inner">
+    <a class="brand" href="#trips">Powder Planner</a>
+    <div class="top-actions">
+      <span class="stamp" id="stamp">Loading…</span>
+      <button class="btn" id="refresh" type="button">Refresh</button>
+    </div>
+  </div>
+  <nav class="tabs" aria-label="Views">
+    <div class="tabs-inner">
+      <a href="#trips" data-tab="trips">Trip finder</a>
+      <a href="#resorts" data-tab="resorts">Resorts</a>
+      <a href="#manage" data-tab="manage">Manage</a>
+    </div>
+  </nav>
+</header>
+<main id="view" class="wrap" aria-live="polite"></main>
+<footer class="wrap foot" id="foot"></footer>
+<script src="js/forecast.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

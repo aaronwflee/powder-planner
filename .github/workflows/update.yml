@@ -41,6 +41,17 @@ jobs:
           MODE: ${{ startsWith(github.event.schedule, '5 ') && 'lifts' || 'full' }}
         run: node scripts/update.mjs
 
+      - uses: actions/setup-python@v5
+        if: ${{ !startsWith(github.event.schedule, '5 ') }}
+        with:
+          python-version: '3.12'
+
+      - name: Draw the link preview image
+        if: ${{ !startsWith(github.event.schedule, '5 ') }}
+        run: |
+          python -m pip install --quiet pillow
+          python scripts/og.py
+
       - name: Save data to the repo
         # Hourly lift refreshes publish without committing, to keep history clean.
         if: ${{ !startsWith(github.event.schedule, '5 ') }}

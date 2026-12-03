@@ -93,7 +93,7 @@
   // ---- routing ---------------------------------------------------------------
   function route() {
     var hash = (location.hash || '#trips').slice(1);
-    var tab = hash.indexOf('r/') === 0 ? 'resorts' : hash;
+    var tab = hash.indexOf('r/') === 0 ? 'resorts' : hash.indexOf('trips') === 0 ? 'trips' : hash;
     document.querySelectorAll('.tabs a').forEach(function (a) {
       if (a.getAttribute('data-tab') === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
     });
@@ -102,13 +102,13 @@
     if (hash.indexOf('r/') === 0) add(v, viewResort(decodeURIComponent(hash.slice(2))));
     else if (hash === 'resorts') add(v, viewResorts());
     else if (hash === 'manage') add(v, viewManage());
-    else add(v, viewTrips());
+    else add(v, viewTrips(hash.indexOf('trips/') === 0 ? hash.slice(6).split('/') : null));
     drawCharts();
     renderStamp();
   }
 
   // ---- Trip finder -----------------------------------------------------------
-  function viewTrips() {
+  function viewTrips(range) {
     var rows = visible().map(function (r) { return { r: r, d: rec(r.id) }; })
       .filter(function (x) { return x.d.forecast && x.d.forecast.bestWindow; })
       .sort(function (a, b) { return b.d.forecast.bestWindow.score - a.d.forecast.bestWindow.score || (isFav(b.r.id) - isFav(a.r.id)); });
@@ -125,6 +125,7 @@
       ? ['Best bet: ', h('b', { text: top.r.name }), ', about ' + inch(bw.snow) + ' forecast ' + drange(bw.start, bw.end) + (bw.quality ? ' (' + bw.quality.toLowerCase() + ')' : '') + '.']
       : 'No resort on your list has a real storm in the next 10 days.'));
     out.push(head);
+    out.push(rangePanel(rows, range));
 
     // Storm days: any resort with 6"+ on one day in the next 7.
     var storms = [];
@@ -170,6 +171,101 @@
     }
     out.push(stormBox);
     return out;
+  }
+
+  // ---- Date-range search -------------------------------------------------------
+  var RANGE_KEY = 'powder-planner-range-v1';
+  function todayPT() { return new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }); }
+  function addDays(d, n) { var x = new Date(d + 'T12:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); }
+  function forecastSpan(rows) {
+    var last = null;
+    rows.forEach(function (x) { var ds = x.d.forecast.days; var l = ds[ds.length - 1].date; if (!last || l > last) last = l; });
+    return { min: todayPT(), max: last };
+  }
+  function defaultRange(span) {
+    try { var saved = JSON.parse(localStorage.getItem(RANGE_KEY) || 'null'); if (saved && saved[0] >= span.min && saved[0] <= span.max) return saved; } catch (e) { /* storage blocked */ }
+    // Next Friday through Sunday (this weekend if it hasn't passed).
+    var t = span.min, dow = new Date(t + 'T12:00:00Z').getUTCDay();
+    var fri = dow === 6 ? t : dow === 0 ? t : addDays(t, (5 - dow + 7) % 7);
+    var sun = dow === 0 ? t : addDays(fri, dow === 6 ? 1 : 2);
+    return [fri, sun];
+  }
+
+  /** Sums the forecast for one resort over [a, b]. */
+  function rangeSum(x, a, b) {
+    var f = x.d.forecast, days = f.days.filter(function (d) { return d.date >= a && d.date <= b; });
+    if (!days.length) return null;
+    var snow = 0, swe = 0, models = {}, rain = 0, big = days[0];
+    days.forEach(function (d) {
+      snow += d.snow || 0; swe += d.swe || 0; rain += d.rain || 0;
+      if ((d.snow || 0) > (big.snow || 0)) big = d;
+      Object.keys(d.models || {}).forEach(function (m) { models[m] = (models[m] || 0) + (d.models[m] || 0); });
+    });
+    var mv = Object.keys(models).map(function (m) { return models[m]; });
+    var nws = null, nd = x.d.nws ? x.d.nws.days.filter(function (d) { return d.date >= a && d.date <= b; }) : [];
+    var want = Math.round((new Date(b) - new Date(a)) / 864e5) + 1;
+    if (nd.length === want) nws = nd.reduce(function (s2, d) { return s2 + d.snow; }, 0);
+    return {
+      snow: snow, swe: swe, rain: rain, days: days, covered: days.length, want: want,
+      min: mv.length ? Math.min.apply(null, mv) : null, max: mv.length ? Math.max.apply(null, mv) : null,
+      quality: snow >= 1 ? big.quality : null, best: snow >= 1 ? big : null,
+      confidence: confForRange(f.days, a, b), nws: nws
+    };
+  }
+
+  function rangePanel(rows, range) {
+    var span = forecastSpan(rows);
+    var r = range && /^\d{4}-\d{2}-\d{2}$/.test(range[0]) && /^\d{4}-\d{2}-\d{2}$/.test(range[1] || '') ? range.slice(0, 2) : defaultRange(span);
+    if (r[1] < r[0]) r = [r[1], r[0]];
+    var from = h('input', { type: 'date', id: 'rg-from', value: r[0], min: span.min, max: span.max, 'aria-label': 'First ski day' });
+    var to = h('input', { type: 'date', id: 'rg-to', value: r[1], min: span.min, max: span.max, 'aria-label': 'Last ski day' });
+    function go(e) {
+      if (e) e.preventDefault();
+      var a = from.value, b = to.value || a;
+      if (!a) return;
+      if (b < a) { var t = a; a = b; b = t; }
+      try { localStorage.setItem(RANGE_KEY, JSON.stringify([a, b])); } catch (err) { /* ignore */ }
+      location.hash = 'trips/' + a + '/' + b;
+    }
+    var form = h('form', { class: 'rangeform', onsubmit: go },
+      h('label', null, h('span', { class: 'small muted', text: 'From' }), from),
+      h('label', null, h('span', { class: 'small muted', text: 'To' }), to),
+      h('button', { class: 'btn', type: 'submit', text: 'Search' }));
+
+    var box = h('section', { class: 'panel', id: 'range' },
+      h('div', { class: 'panel-head' }, h('h2', { text: 'Search your dates' }), tag('fcst')), form);
+
+    if (r[0] > span.max) {
+      add(box, h('p', { class: 'muted', text: 'Those dates are past the end of the forecast (' + dshort(span.max) + '). Pick dates on or before then.' }));
+      return box;
+    }
+    var res = rows.map(function (x) { return { x: x, s: rangeSum(x, r[0], r[1]) }; })
+      .filter(function (y) { return y.s; })
+      .sort(function (a, b) { return b.s.snow - a.s.snow || (isFav(b.x.r.id) - isFav(a.x.r.id)); });
+    var want = Math.round((new Date(r[1]) - new Date(r[0])) / 864e5) + 1;
+    var lead = Math.round((new Date(r[0]) - new Date(span.min)) / 864e5);
+    add(box, h('p', { class: 'small' }, h('b', { text: dshort(r[0]) + (r[1] !== r[0] ? ' to ' + dshort(r[1]) : '') }),
+      ' · ' + want + (want === 1 ? ' day' : ' days') + (r[1] > span.max ? '. The forecast only runs to ' + dshort(span.max) + ', so later days aren\'t counted.' : '.')
+      + (lead >= 7 ? ' More than a week out, so treat these as a rough guide.' : '')));
+    if (!res.length) { add(box, h('p', { class: 'muted', text: 'No forecasts cover those dates.' })); return box; }
+
+    var tb = h('tbody');
+    res.forEach(function (y) {
+      var x = y.x, sm = y.s, l = x.d.lifts;
+      add(tb, h('tr', null,
+        h('td', null, h('a', { href: '#r/' + encodeURIComponent(x.r.id), text: (isFav(x.r.id) ? '★ ' : '') + x.r.name })),
+        h('td', { class: 'snow', text: inch(sm.snow) }),
+        h('td', { class: 'num', text: sm.min == null ? '—' : inch(sm.min) + '–' + inch(sm.max) }),
+        x.d.nws ? h('td', { class: 'num', text: sm.nws == null ? '—' : inch(sm.nws) }) : h('td', { class: 'muted', text: '—' }),
+        h('td', { text: sm.best ? dshort(sm.best.date) + ' ' + inch(sm.best.snow) : '—' }),
+        h('td', { text: sm.quality || '—' }),
+        h('td', null, sm.confidence ? conf(sm.confidence) : h('span', { class: 'muted', text: '—' })),
+        h('td', { class: 'num', text: l && l.available ? l.summary.liftsOpen + '/' + l.summary.liftsTotal : '—' })));
+    });
+    add(box, h('div', { class: 'scroll' }, h('table', null,
+      h('thead', null, h('tr', null, ['Resort', 'Snow', 'Model range', 'NOAA', 'Biggest day', 'Snow type', 'Confidence', 'Lifts open now'].map(function (t) { return h('th', { text: t }); }))), tb)));
+    add(box, h('p', { class: 'note', text: 'Snow is the blended forecast added up over your dates. Model range is the lowest and highest single-model total. NOAA shows only when its forecast covers every day. Lift counts are today\'s, not a forecast. Share this page to share these dates.' }));
+    return box;
   }
 
   function confForRange(days, a, b) {

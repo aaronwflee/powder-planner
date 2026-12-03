@@ -162,7 +162,7 @@ td.snow { font-weight: 700; }
 form.add { display: grid; gap: 10px; }
 .field { display: grid; gap: 4px; }
 .field label { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
-input[type="text"], input[type="number"] { font: inherit; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); width: 100%; }
+input[type="text"], input[type="number"], input[type="date"] { font: inherit; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); width: 100%; }
 .results { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .results button { width: 100%; text-align: left; }
 
@@ -195,3 +195,8 @@ details.more summary { cursor: pointer; font-weight: 600; padding: 6px 0; min-he
 .chip.st-hold, .chip.st-scheduled { background: color-mix(in srgb, var(--est) 18%, transparent); color: var(--est); }
 .chip.st-closed { color: var(--muted); }
 .liftline { margin-top: 6px; }
+
+.rangeform { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin: 4px 0 12px; }
+.rangeform label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 140px; min-width: 0; }
+.rangeform .btn { flex: 0 0 auto; }
+input[type="date"] { color-scheme: light dark; min-height: 40px; }

@@ -19,6 +19,8 @@ Snowfall is recomputed from each model's precipitation with a temperature-based 
 ## How it runs
 `.github/workflows/update.yml` runs `scripts/update.mjs` at 12 PM Pacific, saves `data/latest.json` and `data/history/`, and publishes the site with GitHub Pages. Run it any time from the Actions tab (Run workflow).
 
+GitHub often starts scheduled runs hours late or skips them, so every scheduled run (the hourly lift ones too) checks whether the daily forecast update is due: after noon Pacific with none yet today, or whenever the last forecast is more than 25 hours old. If GitHub's Pages publish step hiccups, the workflow waits a minute and tries once more.
+
 To add a resort to the daily job (SNOTEL, NOAA, history), add it to `resorts.json`. Optional `snotel` field pins a station triplet, e.g. `"snotel": "766:UT:SNTL"`.
 
 ## Lift and run status

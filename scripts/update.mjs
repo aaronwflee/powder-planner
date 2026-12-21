@@ -27,14 +27,46 @@ async function readJson(path, fallback) {
   try { return JSON.parse(await fs.readFile(path, 'utf8')); } catch { return fallback; }
 }
 
-// Two cron times cover both PST and PDT; only the one at/after noon Pacific runs.
 async function lifts(r) {
   try { return await liftReport(r.id); } catch (e) { return { available: false, reason: `Couldn't read lift status this time (${e.message}).`, error: true }; }
 }
 
-if (liftsOnly) {
+// Tell the workflow whether this run rebuilt the forecast data (it then redraws
+// the preview image and commits). Skips and lift refreshes leave it false.
+async function reportFull(full) {
+  if (process.env.GITHUB_OUTPUT) await fs.appendFile(process.env.GITHUB_OUTPUT, `full=${full}\n`);
+}
+
+// GitHub often starts scheduled runs hours late, or drops them. So any scheduled
+// run, the hourly lift ones included, does the daily forecast update when it is
+// due: at or after noon Pacific with no scheduled update yet today, or whenever
+// the last forecast is more than CATCH_UP_HOURS old (a catch-up, which still
+// leaves today's noon update to run).
+const CATCH_UP_HOURS = 25;
+function dailyUpdateDue(prev, now, date, hour) {
+  if (!prev || !prev.generatedAt) return { due: true, trigger: 'schedule', why: 'no data yet' };
+  const ageH = (now - new Date(prev.generatedAt)) / 3600e3;
+  const doneToday = prev.laDate === date && prev.trigger === 'schedule';
+  if (hour >= 12 && !doneToday) return { due: true, trigger: 'schedule', why: `${hour}:00 Pacific, no noon update yet today` };
+  if (ageH >= CATCH_UP_HOURS) return { due: true, trigger: 'catch-up', why: `last forecast is ${ageH.toFixed(1)} hours old` };
+  return { due: false, why: doneToday ? "today's noon update already done" : `${hour}:00 Pacific is before noon and the last forecast is ${ageH.toFixed(1)} hours old` };
+}
+
+let trigger = event;
+let runFull = !liftsOnly;
+if (event === 'schedule') {
   const prev = await readJson('data/latest.json', null);
-  if (!prev) { console.log('No data yet; skipping lift refresh.'); process.exit(0); }
+  const d = dailyUpdateDue(prev, laNow, laDate, laHour);
+  if (d.due) { trigger = d.trigger; console.log(`Daily forecast update due (${d.why}).`); }
+  else if (!liftsOnly) { console.log(`Skipping: ${d.why}.`); await reportFull(false); process.exit(0); }
+  else console.log(`Lift refresh only: ${d.why}.`);
+  if (d.due && liftsOnly) console.log('Running the full update in place of the lift refresh.');
+  runFull = d.due;
+}
+
+if (!runFull) {
+  const prev = await readJson('data/latest.json', null);
+  if (!prev) { console.log('No data yet; skipping lift refresh.'); await reportFull(false); process.exit(0); }
   const resorts = await readJson('resorts.json', []);
   for (const r of resorts) {
     if (!prev.resorts[r.id]) continue;
@@ -45,14 +77,10 @@ if (liftsOnly) {
   }
   prev.liftsAt = new Date().toISOString();
   await fs.writeFile('data/latest.json', JSON.stringify(prev));
+  await reportFull(false);
   process.exit(0);
 }
 
-if (event === 'schedule') {
-  const prev = await readJson('data/latest.json', null);
-  if (laHour < 12) { console.log(`Skipping: ${laHour}:00 Pacific is before noon.`); process.exit(0); }
-  if (prev && prev.laDate === laDate && prev.trigger === 'schedule') { console.log('Skipping: today\'s noon run already done.'); process.exit(0); }
-}
 
 async function getJson(url, opts = {}) {
   for (let attempt = 1; attempt <= 3; attempt++) {
@@ -190,7 +218,7 @@ let stations = [];
 try { stations = await snotelStations(states); } catch (e) { console.error('SNOTEL station list failed:', e.message); }
 
 const prevAll = await readJson('data/latest.json', null);
-const out = { generatedAt: new Date().toISOString(), liftsAt: new Date().toISOString(), laDate, trigger: event, resorts: {}, errors: [] };
+const out = { generatedAt: new Date().toISOString(), liftsAt: new Date().toISOString(), laDate, trigger, resorts: {}, errors: [] };
 for (const r of resorts) {
   const rec = {};
   let fcErr = null;
@@ -223,4 +251,5 @@ for (const r of resorts) {
 }
 
 await fs.writeFile('data/latest.json', JSON.stringify(out));
+await reportFull(true);
 if (out.errors.length) console.warn('Problems:\n' + out.errors.join('\n'));

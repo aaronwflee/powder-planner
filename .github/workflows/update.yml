@@ -2,13 +2,16 @@ name: Update snow data and publish
 
 on:
   schedule:
-    # 19:00 and 20:00 UTC cover 12 PM Pacific in both PDT and PST;
-    # the script skips whichever run isn't the noon one.
-    - cron: '0 19 * * *'
-    - cron: '0 20 * * *'
-    # Lift and run status only, hourly from about 7 AM to 5 PM Pacific.
-    - cron: '5 15-23 * * *'
-    - cron: '5 0,1 * * *'
+    # 19:07 and 20:07 UTC cover 12 PM Pacific in both PDT and PST.
+    # GitHub often starts scheduled runs hours late or skips them, so the
+    # script decides what each run does: the daily forecast update when it is
+    # due (or overdue), otherwise lift status only. Off-the-hour minutes,
+    # because GitHub is busiest on the hour.
+    - cron: '7 19 * * *'
+    - cron: '7 20 * * *'
+    # Lift and run status, hourly from about 7 AM to 5 PM Pacific.
+    - cron: '35 15-23 * * *'
+    - cron: '35 0,1 * * *'
   workflow_dispatch:
   push:
     branches: [main]
@@ -27,7 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.deploy_retry.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -36,25 +39,26 @@ jobs:
           node-version: 22
 
       - name: Fetch forecasts, SNOTEL and NOAA data
+        id: fetch
         env:
           EVENT: ${{ github.event_name }}
-          MODE: ${{ startsWith(github.event.schedule, '5 ') && 'lifts' || 'full' }}
+          MODE: ${{ startsWith(github.event.schedule, '35 ') && 'lifts' || 'full' }}
         run: node scripts/update.mjs
 
       - uses: actions/setup-python@v5
-        if: ${{ !startsWith(github.event.schedule, '5 ') }}
+        if: ${{ steps.fetch.outputs.full == 'true' }}
         with:
           python-version: '3.12'
 
       - name: Draw the link preview image
-        if: ${{ !startsWith(github.event.schedule, '5 ') }}
+        if: ${{ steps.fetch.outputs.full == 'true' }}
         run: |
           python -m pip install --quiet pillow
           python scripts/og.py
 
       - name: Save data to the repo
-        # Hourly lift refreshes publish without committing, to keep history clean.
-        if: ${{ !startsWith(github.event.schedule, '5 ') }}
+        # Lift refreshes and skipped runs publish without committing, to keep history clean.
+        if: ${{ steps.fetch.outputs.full == 'true' }}
         run: |
           git config user.name "powder-planner-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -67,5 +71,16 @@ jobs:
         with:
           path: .
 
+      # Publishing sometimes fails on GitHub's side ("No artifacts named
+      # github-pages were found") right after a good upload. Wait and try once more.
       - id: deploy
+        uses: actions/deploy-pages@v4
+        continue-on-error: true
+
+      - name: Wait before retrying the publish
+        if: ${{ steps.deploy.outcome == 'failure' }}
+        run: sleep 60
+
+      - id: deploy_retry
+        if: ${{ steps.deploy.outcome == 'failure' }}
         uses: actions/deploy-pages@v4
